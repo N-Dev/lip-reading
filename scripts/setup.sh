@@ -32,6 +32,10 @@ if ! "$PY" -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; th
 fi
 
 step "Python environment (.venv)"
+# Unpack downloads on disk, not in /tmp (a small in-memory tmpfs on newer Ubuntu/WSL).
+mkdir -p .tmp
+export TMPDIR="$ROOT/.tmp"
+trap 'rm -rf "$ROOT/.tmp"' EXIT
 if [ ! -d .venv ]; then "$PY" -m venv .venv; fi
 .venv/bin/pip install -q --no-cache-dir --upgrade pip
 # On Linux (incl. WSL) without an NVIDIA GPU, use the CPU-only PyTorch build:
