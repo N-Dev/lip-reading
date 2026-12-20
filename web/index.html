@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lip Reader</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 16c4-6 8-8 13-5 5-3 9-1 13 5-4 6-8 8-13 8S7 22 3 16Z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/><path d="M6 16h20" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+      <h1>Lip Reader</h1>
+    </div>
+    <nav role="tablist">
+      <button role="tab" id="tab-live" aria-selected="true">Live camera</button>
+      <button role="tab" id="tab-file" aria-selected="false">Video file</button>
+    </nav>
+    <div id="status" class="pill">Connecting…</div>
+  </header>
+
+  <div id="banner" class="banner" hidden></div>
+
+  <main>
+    <section class="stage-col">
+      <div id="stage" class="stage">
+        <video id="video" playsinline muted></video>
+        <canvas id="overlay"></canvas>
+        <div id="caption" class="caption" hidden></div>
+        <div id="placeholder" class="placeholder">
+          <div id="ph-live">
+            <p>Speak to the camera — no sound needed. The model reads your lips.</p>
+            <button id="cam-start" class="primary">Start camera</button>
+          </div>
+          <div id="ph-file" hidden>
+            <p>Drop a video with a visible, front-facing speaker, or</p>
+            <label class="primary file-btn">Choose video<input id="file-input" type="file" accept="video/*" hidden></label>
+          </div>
+        </div>
+      </div>
+
+      <div id="file-bar" class="file-bar" hidden>
+        <button id="file-run" class="primary">Read lips</button>
+        <button id="file-play">Play with captions</button>
+        <label class="file-btn">Other video<input id="file-input-2" type="file" accept="video/*" hidden></label>
+        <div class="progress"><div id="progress-fill"></div></div>
+        <span id="progress-text" class="muted"></span>
+      </div>
+    </section>
+
+    <aside>
+      <div class="card">
+        <h2>What the model sees</h2>
+        <div class="crop-row">
+          <canvas id="crop" width="96" height="96"></canvas>
+          <div class="crop-side">
+            <div id="state" class="state idle">Waiting</div>
+            <div class="meter" title="Lip motion. Speech starts when it crosses the marker.">
+              <div id="meter-fill"></div><div id="meter-mark"></div>
+            </div>
+            <div class="muted small">lip motion</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" id="live-controls">
+        <h2>Listening</h2>
+        <div class="seg" role="radiogroup">
+          <button id="mode-auto" class="on">Auto-detect speech</button>
+          <button id="mode-manual">Push to talk</button>
+        </div>
+        <label class="row">Sensitivity
+          <input id="sensitivity" type="range" min="0" max="1" step="0.01" value="0.5">
+        </label>
+        <button id="record" class="record" hidden>Hold <kbd>Space</kbd> or click to talk</button>
+        <button id="cam-stop" hidden>Stop camera</button>
+      </div>
+
+      <div class="card transcript-card">
+        <div class="card-head">
+          <h2>Transcript</h2>
+          <div class="actions">
+            <button id="copy" title="Copy text">Copy</button>
+            <button id="srt" title="Download subtitles" hidden>.srt</button>
+            <button id="clear" title="Clear">Clear</button>
+          </div>
+        </div>
+        <ol id="transcript"></ol>
+        <p id="empty" class="muted small">Lines appear here after each sentence.</p>
+      </div>
+
+      <p class="muted small tips">Tips: face the camera, good front lighting, mouth fully visible, speak naturally in English.
+        Lip reading is hard even for state-of-the-art models — expect some words wrong.</p>
+    </aside>
+  </main>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

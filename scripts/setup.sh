@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# One-time setup: Python deps, Auto-AVSR model code + weights, MediaPipe web assets.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+ROOT="$PWD"
+
+AVSR_COMMIT="182b62837773ab01052d4ac21ef1d2203ea7d267"
+MEDIAPIPE_VERSION="1.5.0"
+# Auto-AVSR model zoo (Google Drive file ids). Default: best VSR model, 20.3% WER on LRS3.
+MODEL_NAME="${LIPREAD_MODEL:-vsr_trlrs2lrs3vox2avsp_base}"
+declare -A DRIVE_IDS=(
+  [vsr_trlrs2lrs3vox2avsp_base]="1r1kx7l9sWnDOCnaFHIGvOtzuhFyFA88_"
+  [vsr_trlrs3vox2_base]="1shcWXUK2iauRhW9NbwCc25FjU1CoMm8i"
+  [vsr_trlrs3_base]="12PNM5szUsk_CuaV1yB9dL_YWvSM1zvAd"
+)
+
+step() { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
+
+step "Python environment (.venv)"
+if [ ! -d .venv ]; then python3 -m venv .venv; fi
+.venv/bin/pip install -q --upgrade pip
+.venv/bin/pip install -q -r requirements.txt
+
+step "Auto-AVSR model code (third_party/auto_avsr)"
+if [ ! -d third_party/auto_avsr/.git ]; then
+  mkdir -p third_party
+  git clone -q https://github.com/mpc001/auto_avsr.git third_party/auto_avsr
+fi
+git -C third_party/auto_avsr fetch -q origin "$AVSR_COMMIT" 2>/dev/null || true
+git -C third_party/auto_avsr checkout -q "$AVSR_COMMIT"
+
+step "Lip-reading model weights ($MODEL_NAME)"
+mkdir -p models
+if [ ! -f "models/$MODEL_NAME.pth" ]; then
+  id="${DRIVE_IDS[$MODEL_NAME]:-}"
+  if [ -z "$id" ]; then echo "Unknown LIPREAD_MODEL=$MODEL_NAME"; exit 1; fi
+  .venv/bin/gdown -q "$id" -O "models/$MODEL_NAME.pth" || {
+    echo "Download failed. Get $MODEL_NAME.pth manually from"
+    echo "  https://github.com/mpc001/auto_avsr#model-zoo"
+    echo "and save it as $ROOT/models/$MODEL_NAME.pth"
+    exit 1
+  }
+fi
+
+step "MediaPipe face tracking for the browser (web/vendor)"
+mkdir -p web/vendor/wasm
+if [ ! -f web/vendor/vision_bundle.mjs ]; then
+  tmp="$(mktemp -d)"
+  (cd "$tmp" && npm pack -q "@mediapipe/tasks-vision@$MEDIAPIPE_VERSION" >/dev/null && tar xzf ./*.tgz)
+  cp "$tmp/package/vision_bundle.mjs" web/vendor/
+  cp "$tmp"/package/wasm/vision_wasm_internal.{js,wasm} web/vendor/wasm/
+  rm -rf "$tmp"
+fi
+if [ ! -f web/vendor/face_landmarker.task ]; then
+  curl -fsSL -o web/vendor/face_landmarker.task \
+    https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
+fi
+
+step "Done. Start the app with:  ./scripts/run.sh   then open http://localhost:8000"

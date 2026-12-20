@@ -1,0 +1,61 @@
+"""HTTP server: serves the web app and runs lip reading on mouth-crop clips."""
+
+from __future__ import annotations
+
+import os
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+import numpy as np
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from .vsr import CROP, FPS, LipReader
+
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+MAX_SECONDS = float(os.environ.get("LIPREAD_MAX_SECONDS", 30))
+MIN_FRAMES = 8
+
+reader = LipReader()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    await run_in_threadpool(reader.load)
+    print(f"[lipread] {reader.status()}")
+    yield
+
+
+app = FastAPI(title="Lip Reader", lifespan=lifespan)
+
+
+@app.get("/api/status")
+def status() -> dict:
+    return {**reader.status(), "fps": FPS, "crop": CROP, "max_seconds": MAX_SECONDS}
+
+
+@app.post("/api/transcribe")
+async def transcribe(request: Request, frames: int = Query(..., ge=1)) -> dict:
+    """Body: raw uint8 grayscale mouth crops, `frames` x 96 x 96, at 25 fps."""
+    if not reader.ready:
+        raise HTTPException(503, reader.error or "model not loaded")
+    if frames > MAX_SECONDS * FPS:
+        raise HTTPException(413, f"clip longer than {MAX_SECONDS:.0f}s; split it first")
+    body = await request.body()
+    if len(body) != frames * CROP * CROP:
+        raise HTTPException(400, f"expected {frames * CROP * CROP} bytes, got {len(body)}")
+    if frames < MIN_FRAMES:
+        return {"text": "", "frames": frames, "seconds": 0.0}
+    clip = np.frombuffer(body, dtype=np.uint8).reshape(frames, CROP, CROP)
+    result = await run_in_threadpool(reader.transcribe, clip)
+    return {"text": result.text, "frames": result.frames, "seconds": round(result.seconds, 3)}
+
+
+@app.get("/")
+def index() -> FileResponse:
+    return FileResponse(WEB_DIR / "index.html")
+
+
+app.mount("/", StaticFiles(directory=WEB_DIR), name="web")
