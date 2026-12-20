@@ -371,7 +371,7 @@ async function runFile() {
   els.progressFill.style.width = finished ? "100%" : els.progressFill.style.width;
   els.progressText.textContent = finished ? "Tracking done — transcribing…" : "Stopped";
   await queue;
-  els.progressText.textContent = finished ? `Done · ${lines.filter((l) => l.text).length} lines` : "Stopped";
+  els.progressText.textContent = finished ? `Done · ${plural(lines.filter((l) => l.text).length, "line")}` : "Stopped";
   els.filePlay.disabled = false;
   els.srt.hidden = !lines.some((l) => l.text);
   overlayCtx.clearRect(0, 0, els.overlay.width, els.overlay.height);
@@ -428,6 +428,8 @@ function setTab(next) {
 }
 els.tabLive.onclick = () => setTab("live");
 els.tabFile.onclick = () => setTab("file");
+
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
 
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));

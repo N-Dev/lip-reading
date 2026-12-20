@@ -8,6 +8,7 @@ web/mouth.js). Output: an English transcript.
 from __future__ import annotations
 
 import os
+import re
 import sys
 import threading
 import time
@@ -55,7 +56,13 @@ class Tokenizer:
     def decode(self, ids: list[int]) -> str:
         text = "".join(self.token_list[i] for i in ids if 0 <= i < len(self.token_list))
         text = text.replace("<eos>", "").replace("<space>", " ").replace("\u2581", " ")
-        return " ".join(text.split())
+        return sentence_case(" ".join(text.split()))
+
+
+def sentence_case(text: str) -> str:
+    """The model emits UPPER CASE; make it readable."""
+    text = re.sub(r"\bi\b", "I", text.lower())
+    return text[:1].upper() + text[1:]
 
 
 @dataclass
