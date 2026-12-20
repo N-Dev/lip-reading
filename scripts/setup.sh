@@ -33,8 +33,13 @@ fi
 
 step "Python environment (.venv)"
 if [ ! -d .venv ]; then "$PY" -m venv .venv; fi
-.venv/bin/pip install -q --upgrade pip
-.venv/bin/pip install -q -r requirements.txt
+.venv/bin/pip install -q --no-cache-dir --upgrade pip
+# On Linux (incl. WSL) without an NVIDIA GPU, use the CPU-only PyTorch build:
+# ~200 MB instead of ~5 GB of CUDA libraries.
+if [ "$(uname -s)" = "Linux" ] && ! command -v nvidia-smi >/dev/null 2>&1; then
+  .venv/bin/pip install -q --no-cache-dir torch torchvision --index-url https://download.pytorch.org/whl/cpu
+fi
+.venv/bin/pip install -q --no-cache-dir -r requirements.txt
 
 step "Auto-AVSR model code (third_party/auto_avsr)"
 if [ ! -d third_party/auto_avsr/.git ]; then
