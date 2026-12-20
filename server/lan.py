@@ -64,6 +64,15 @@ def ensure_cert(cert_dir: Path, ip: str) -> None:
     ip_path.write_text(ip)
 
 
+def _wsl_nat(ip: str) -> bool:
+    """True when running in WSL2's default NAT mode (LAN devices can't reach us)."""
+    try:
+        is_wsl = "microsoft" in Path("/proc/version").read_text().lower()
+    except OSError:
+        return False
+    return is_wsl and ipaddress.ip_address(ip) in ipaddress.ip_network("172.16.0.0/12")
+
+
 def main() -> None:
     cert_dir, port = Path(sys.argv[1]), int(sys.argv[2])
     ip = lan_ip()
@@ -75,6 +84,15 @@ def main() -> None:
         segno.make(url, error="m").terminal(compact=True, border=2)
     except ImportError:
         pass
+    if _wsl_nat(ip):
+        print(
+            "\n  \033[1;33mWarning: this is WSL's internal address, which your phone can't reach.\033[0m\n"
+            "  Turn on WSL 'mirrored' networking (Windows 11): put these two lines in a file\n"
+            "  named .wslconfig in your Windows user folder (C:\\Users\\<you>\\.wslconfig):\n"
+            "      [wsl2]\n"
+            "      networkingMode=mirrored\n"
+            "  then run  wsl --shutdown  in PowerShell, reopen Ubuntu and start again.\n"
+        )
     print(
         "\n  The certificate is self-signed, so the phone will warn once:\n"
         "    iPhone (Safari):  Show Details → visit this website\n"
