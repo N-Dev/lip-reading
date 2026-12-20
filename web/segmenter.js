@@ -7,7 +7,7 @@ export const FPS = 25;
 
 const PRE_ROLL = 0.5;    // s of video kept before speech onset
 const POST_ROLL = 0.3;   // s kept after the lips go still
-const END_SILENCE = 0.9; // s of stillness that ends an utterance
+const END_SILENCE = 0.7; // s of stillness that ends an utterance
 const MIN_LENGTH = 0.6;  // s; shorter bursts are ignored
 const MAX_FACE_GAP = 0.5;// s without a face before an utterance is closed
 

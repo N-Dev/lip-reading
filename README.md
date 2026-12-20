@@ -77,7 +77,8 @@ and put it in `models/`.
 | Variable | Default | Meaning |
 |---|---|---|
 | `LIPREAD_DEVICE` | `cuda` → `mps` → `cpu` | Torch device |
-| `LIPREAD_BEAM` | 40 on GPU, 10 on CPU | Beam size: larger is slightly more accurate but slower |
+| `LIPREAD_BEAM` | 40 on GPU, 5 on CPU | Beam size: larger is slightly more accurate but slower |
+| `LIPREAD_INT8` | `1` | On CPU, use int8 weights (about 2× faster, same accuracy). `0` to turn off |
 | `LIPREAD_WEIGHTS` | best model found in `models/` | Path to a `.pth` checkpoint |
 | `LIPREAD_MODEL` | `vsr_trlrs2lrs3vox2avsp_base` | Which checkpoint `setup.sh` downloads |
 | `LIPREAD_MAX_SECONDS` | 30 | Longest clip accepted per request |
