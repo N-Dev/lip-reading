@@ -107,6 +107,11 @@ class LipReader:
             model.load_state_dict(state)
         self.model = model.to(self.device).eval()
         self.error = None
+        try:
+            self.warm_up()
+        except Exception as err:  # never block startup; the error shows in /api/status
+            self.error = f"model test run failed: {err}"
+            self.model = None
 
     @property
     def ready(self) -> bool:
@@ -116,7 +121,7 @@ class LipReader:
         return {
             "ready": self.ready,
             "error": self.error,
-            "device": str(self.device),
+            "device": str(self.device) + ("" if self.device.type != "cuda" or torch.backends.cudnn.enabled else " (no cuDNN)"),
             "beam_size": self.beam_size,
             "weights": Path(self.weights).name if self.weights else None,
         }
@@ -154,15 +159,51 @@ class LipReader:
         return x.unsqueeze(1)
 
     @torch.inference_mode()
+    def _run(self, x: torch.Tensor) -> list[int]:
+        x = x.to(self.device)
+        feats = self.model.frontend(x.unsqueeze(0))
+        feats = self.model.proj_encoder(feats)
+        enc, _ = self.model.encoder(feats, None)
+        hyps = self._beam_search()(enc.squeeze(0))
+        return [int(i) for i in hyps[0].yseq[1:]] if hyps else []
+
+    def _fall_back(self, err: Exception) -> bool:
+        """After a GPU failure, step down to something more compatible.
+
+        First turn off cuDNN (its kernels don't support every card), then
+        move to the CPU. Returns False when there is nothing left to try."""
+        if self.device.type == "cpu":
+            return False
+        if self.device.type == "cuda" and torch.backends.cudnn.enabled:
+            print(f"[lipread] GPU error ({err}); retrying without cuDNN")
+            torch.backends.cudnn.enabled = False
+        else:
+            print(f"[lipread] GPU error ({err}); switching to the CPU")
+            self.model = self.model.to("cpu")
+            self.device = torch.device("cpu")
+            if not os.environ.get("LIPREAD_BEAM"):
+                self.beam_size = 10
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+        return True
+
     def transcribe(self, frames: np.ndarray) -> Result:
         if not self.ready:
             raise RuntimeError(self.error or "model not loaded")
-        x = self.preprocess(frames).to(self.device)
+        x = self.preprocess(frames)
         start = time.perf_counter()
         with self._lock:
-            feats = self.model.frontend(x.unsqueeze(0))
-            feats = self.model.proj_encoder(feats)
-            enc, _ = self.model.encoder(feats, None)
-            hyps = self._beam_search()(enc.squeeze(0))
-        ids = [int(i) for i in hyps[0].yseq[1:]] if hyps else []
+            while True:
+                try:
+                    ids = self._run(x)
+                    break
+                except (RuntimeError, NotImplementedError) as err:  # incl. CUDA out of memory
+                    if not self._fall_back(err):
+                        raise
         return Result(self.tokenizer.decode(ids), len(frames), time.perf_counter() - start)
+
+    def warm_up(self) -> None:
+        """Run a short dummy clip so GPU problems show up (and are worked
+        around) at startup rather than on the first real request."""
+        if self.ready:
+            self.transcribe(np.full((FPS, CROP, CROP), 128, dtype=np.uint8))
