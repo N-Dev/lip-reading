@@ -41,6 +41,33 @@ You need Python 3.10+, Node/npm (used only to fetch the MediaPipe web bundle), g
 
 Open http://127.0.0.1:8000 in Chrome, Edge or Firefox. The camera needs `localhost` or HTTPS.
 
+### On your phone
+
+The model is too large to run on a phone (about 1 GB), so the phone works as the camera and screen
+while your computer does the lip reading over Wi-Fi:
+
+```bash
+./scripts/run.sh --lan
+```
+
+This prints an `https://192.168.x.x:8000` address and a QR code. Scan it with the phone (on the same
+Wi-Fi). Phones only allow the camera on secure pages, so the server uses a self-signed certificate,
+and the phone warns about it once:
+
+- **iPhone (Safari):** *Show Details → visit this website*
+- **Android (Chrome):** *Advanced → Proceed*
+
+On the phone:
+
+- Tap the **⟲ camera button** on the video to switch to the back camera and read someone else's lips.
+- **Push to talk** becomes tap to start and tap to stop.
+- The screen stays awake while the camera runs.
+- **Video file** lets you pick a clip from your camera roll or record a new one.
+- Use *Share → Add to Home Screen* (iPhone) or *Install app* (Android) to get an app icon.
+
+If the phone can't connect, check that both devices are on the same network and that your computer's
+firewall allows incoming connections on port 8000.
+
 If the Google Drive download in `setup.sh` fails (Drive sometimes rate-limits), download the
 checkpoint by hand from the [Auto-AVSR model zoo](https://github.com/mpc001/auto_avsr#model-zoo)
 and put it in `models/`.
@@ -54,7 +81,7 @@ and put it in `models/`.
 | `LIPREAD_WEIGHTS` | best model found in `models/` | Path to a `.pth` checkpoint |
 | `LIPREAD_MODEL` | `vsr_trlrs2lrs3vox2avsp_base` | Which checkpoint `setup.sh` downloads |
 | `LIPREAD_MAX_SECONDS` | 30 | Longest clip accepted per request |
-| `HOST` / `PORT` | `127.0.0.1` / `8000` | Server address (`run.sh`) |
+| `HOST` / `PORT` | `127.0.0.1` / `8000` (`0.0.0.0` with `--lan`) | Server address (`run.sh`) |
 
 A GPU makes transcription close to instant. On a CPU, expect a few seconds per sentence.
 
@@ -73,6 +100,7 @@ on the lips (/p/, /b/, /m/). Expect some errors and help the model by:
 ```
 server/app.py        FastAPI: /api/status, /api/transcribe, serves web/
 server/vsr.py        Model loading, preprocessing, beam-search decoding
+server/lan.py        --lan mode: self-signed HTTPS certificate, URL + QR code
 web/mouth.js         Face tracking + Auto-AVSR-compatible mouth crop
 web/segmenter.js     Lip-motion speech detection, 25 fps resampling
 web/app.js           UI: live camera, video files, transcript, captions, .srt

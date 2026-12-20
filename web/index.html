@@ -2,7 +2,15 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0e1116">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Lip Reader">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-180.png">
   <title>Lip Reader</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -27,9 +35,13 @@
         <video id="video" playsinline muted></video>
         <canvas id="overlay"></canvas>
         <div id="caption" class="caption" hidden></div>
+        <button id="cam-flip" class="flip" title="Switch camera" aria-label="Switch between front and back camera" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 13a3 3 0 0 1 5.2-2M15 13a3 3 0 0 1-5.2 2M14.5 9.5v1.7h-1.7M9.5 16.5v-1.7h1.7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
         <div id="placeholder" class="placeholder">
           <div id="ph-live">
-            <p>Speak to the camera — no sound needed. The model reads your lips.</p>
+            <p>Speak to the camera — no sound needed. The model reads your lips.<br>
+              <span class="small">On a phone you can switch to the back camera to read someone else.</span></p>
             <button id="cam-start" class="primary">Start camera</button>
           </div>
           <div id="ph-file" hidden>

@@ -94,6 +94,7 @@ button:disabled { opacity: .45; cursor: default; }
   aspect-ratio: 16 / 10;
   border: 1px solid var(--line);
 }
+.stage { max-height: 72vh; margin-inline: auto; width: 100%; }
 .stage video, .stage canvas {
   position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
 }
@@ -166,3 +167,48 @@ kbd { font: 12px ui-monospace, monospace; border: 1px solid var(--line); border-
 .muted { color: var(--muted); }
 .small { font-size: 13px; }
 .tips { margin: 0; }
+
+.flip {
+  position: absolute; top: 10px; right: 10px;
+  width: 44px; height: 44px; padding: 0;
+  justify-content: center;
+  border-radius: 50%;
+  background: #000a; border-color: #fff3;
+}
+.flip svg { width: 24px; height: 24px; }
+
+/* ---------- phones ---------- */
+@media (max-width: 640px) {
+  body { font-size: 16px; }
+  header {
+    flex-wrap: wrap; gap: 10px 12px;
+    padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
+  }
+  .brand h1 { font-size: 17px; }
+  nav { order: 3; width: 100%; }
+  nav button { flex: 1; justify-content: center; }
+  .pill { font-size: 12px; padding: 4px 10px; }
+  .banner { margin: 10px 12px 0; font-size: 14px; }
+  main { padding: 12px 12px calc(16px + env(safe-area-inset-bottom)); gap: 12px; }
+  .stage { max-height: 62vh; border-radius: 10px; }
+  .stage:not([style*="aspect-ratio"]) { aspect-ratio: 4 / 5; }
+  .placeholder p { font-size: 15px; }
+  /* Portrait video puts the mouth low in the frame: caption goes on top. */
+  .caption { font-size: 18px; top: 12px; bottom: auto; max-width: 78%; }
+  button, .file-btn { min-height: 44px; }
+  .actions button { min-height: 36px; }
+  .file-bar { gap: 8px; }
+  .file-bar .progress { order: 5; flex-basis: 100%; }
+  .file-bar #progress-text { order: 6; font-size: 13px; }
+  aside { gap: 12px; }
+  .card { padding: 12px 14px; }
+  /* Compact "what the model sees" row so the transcript stays near the video. */
+  aside > .card:first-child { order: -3; padding: 10px 12px; }
+  aside > .card:first-child h2 { display: none; }
+  .crop-row { gap: 12px; }
+  #crop { width: 64px; height: 64px; }
+  .record { padding: 16px; font-size: 17px; }
+  #transcript { max-height: none; }
+  #live-controls { order: -2; }
+  .transcript-card { order: -1; }
+}

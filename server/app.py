@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import mimetypes
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -13,6 +14,8 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .vsr import CROP, FPS, LipReader
+
+mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 MAX_SECONDS = float(os.environ.get("LIPREAD_MAX_SECONDS", 30))

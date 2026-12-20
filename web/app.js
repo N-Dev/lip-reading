@@ -7,7 +7,7 @@ const els = {
   tabLive: $("tab-live"), tabFile: $("tab-file"),
   stage: $("stage"), video: $("video"), overlay: $("overlay"), caption: $("caption"),
   placeholder: $("placeholder"), phLive: $("ph-live"), phFile: $("ph-file"),
-  camStart: $("cam-start"), camStop: $("cam-stop"),
+  camStart: $("cam-start"), camStop: $("cam-stop"), camFlip: $("cam-flip"),
   fileInput: $("file-input"), fileInput2: $("file-input-2"),
   fileBar: $("file-bar"), fileRun: $("file-run"), filePlay: $("file-play"),
   progressFill: $("progress-fill"), progressText: $("progress-text"),
@@ -18,6 +18,9 @@ const els = {
   copy: $("copy"), srt: $("srt"), clear: $("clear"),
 };
 const overlayCtx = els.overlay.getContext("2d");
+// Phones/tablets: no Space key, so push-to-talk is a tap-to-start/tap-to-stop button.
+const touchUI = matchMedia("(pointer: coarse)").matches;
+if (touchUI) els.record.textContent = "Tap to talk · tap again to stop";
 
 const tracker = new MouthTracker();
 let trackerReady = null;            // Promise
@@ -107,7 +110,7 @@ function addLine(start, end) {
   lines.push(line);
   els.transcript.append(li);
   els.empty.hidden = true;
-  li.scrollIntoView({ block: "nearest" });
+  els.transcript.scrollTop = els.transcript.scrollHeight; // scroll the list, not the page
   return line;
 }
 
@@ -197,7 +200,7 @@ function updateState(sample) {
   else if (segmenter.state === "speaking") { cls = "speaking"; text = "Watching you speak"; }
   else if (segmenter.state === "recording") { cls = "recording"; text = "Recording"; }
   else if (inFlight) { cls = "reading"; text = "Reading lips…"; }
-  else if (active) { cls = "listening"; text = mode === "live" && segmenter.mode === "manual" ? "Ready — hold Space" : "Listening"; }
+  else if (active) { cls = "listening"; text = mode === "live" && segmenter.mode === "manual" ? (touchUI ? "Ready — tap Talk" : "Ready — hold Space") : "Listening"; }
   else if (inFlight === 0 && mode === "file" && lines.length) { text = "Done"; }
   els.state.className = `state ${cls}`;
   els.state.textContent = text;
@@ -206,31 +209,82 @@ function updateState(sample) {
 // -------------------------------------------------------------- live mode
 
 let sessionStart = 0;
+let facing = "user";               // "user" (selfie) | "environment" (rear camera)
+let wakeLock = null;
+
+async function openCamera() {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    throw new Error(window.isSecureContext
+      ? "this browser has no camera access"
+      : "the camera needs a secure (https) page. On a phone, start the server with ./scripts/run.sh --lan");
+  }
+  return navigator.mediaDevices.getUserMedia({
+    video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 }, facingMode: { ideal: facing } },
+    audio: false,
+  });
+}
 
 async function startCamera() {
   els.camStart.disabled = true;
   try {
     await trackerReady;
-    stream = await navigator.mediaDevices.getUserMedia({
-      video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 }, facingMode: "user" },
-      audio: false,
-    });
+    stream = await openCamera();
   } catch (err) {
     els.camStart.disabled = false;
     showBanner(`Camera unavailable: ${escapeHtml(err.message)}`);
     return;
   }
+  await attachStream();
+  els.placeholder.hidden = true;
+  els.camStop.hidden = false;
+  els.camFlip.hidden = !(await hasMultipleCameras());
+  sessionStart = performance.now() / 1000;
+  keepAwake();
+  runLiveLoop();
+}
+
+async function attachStream() {
   els.video.srcObject = stream;
   els.video.muted = true;
   await els.video.play();
-  els.stage.classList.add("mirror");
-  els.placeholder.hidden = true;
-  els.camStop.hidden = false;
+  // Mirror the selfie view only; the rear camera should look like the world.
+  const settings = stream.getVideoTracks()[0]?.getSettings?.() || {};
+  els.stage.classList.toggle("mirror", (settings.facingMode || facing) !== "environment");
+  fitStage(els.video.videoWidth, els.video.videoHeight);
   tracker.reset();
   segmenter.reset();
-  sessionStart = performance.now() / 1000;
-  runLiveLoop();
 }
+
+async function flipCamera() {
+  if (!stream) return;
+  segmenter.flush();
+  facing = facing === "user" ? "environment" : "user";
+  stream.getTracks().forEach((t) => t.stop());
+  try {
+    stream = await openCamera();
+    await attachStream();
+  } catch (err) {
+    showBanner(`Couldn't switch camera: ${escapeHtml(err.message)}`);
+    stopCamera();
+  }
+}
+
+async function hasMultipleCameras() {
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    return devices.filter((d) => d.kind === "videoinput").length > 1;
+  } catch {
+    return false;
+  }
+}
+
+// Keep a phone screen from dimming while the camera is running.
+async function keepAwake() {
+  try { wakeLock = await navigator.wakeLock?.request("screen"); } catch { /* not supported */ }
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && stream && !wakeLock) keepAwake();
+});
 
 function stopCamera() {
   liveLoop++;
@@ -243,8 +297,17 @@ function stopCamera() {
   els.placeholder.hidden = false;
   els.camStart.disabled = false;
   els.camStop.hidden = true;
+  els.camFlip.hidden = true;
+  wakeLock?.release().catch(() => {});
+  wakeLock = null;
+  fitStage();
   setRecording(false);
   updateState();
+}
+
+// Match the stage to the video's shape (portrait on phones), within limits.
+function fitStage(w, h) {
+  els.stage.style.aspectRatio = w && h ? `${w} / ${h}` : "";
 }
 
 function runLiveLoop() {
@@ -280,6 +343,7 @@ function setRecording(on) {
 
 els.camStart.onclick = startCamera;
 els.camStop.onclick = stopCamera;
+els.camFlip.onclick = flipCamera;
 els.modeAuto.onclick = () => setMode("auto");
 els.modeManual.onclick = () => setMode("manual");
 els.sensitivity.oninput = () => segmenter.setSensitivity(+els.sensitivity.value);
@@ -307,6 +371,7 @@ function loadFile(file) {
   fileUrl = URL.createObjectURL(file);
   els.video.srcObject = null;
   els.video.src = fileUrl;
+  els.video.addEventListener("loadedmetadata", () => fitStage(els.video.videoWidth, els.video.videoHeight), { once: true });
   els.video.controls = false;
   els.placeholder.hidden = true;
   els.fileBar.hidden = false;
@@ -415,6 +480,7 @@ function setTab(next) {
   els.phFile.hidden = mode !== "file";
   els.liveControls.hidden = mode !== "live";
   currentFileName = "";
+  fitStage();
   els.fileBar.hidden = true;
   els.video.removeAttribute("src");
   els.video.controls = false;
