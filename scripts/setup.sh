@@ -8,16 +8,31 @@ AVSR_COMMIT="182b62837773ab01052d4ac21ef1d2203ea7d267"
 MEDIAPIPE_VERSION="1.5.0"
 # Auto-AVSR model zoo (Google Drive file ids). Default: best VSR model, 20.3% WER on LRS3.
 MODEL_NAME="${LIPREAD_MODEL:-vsr_trlrs2lrs3vox2avsp_base}"
-declare -A DRIVE_IDS=(
-  [vsr_trlrs2lrs3vox2avsp_base]="1r1kx7l9sWnDOCnaFHIGvOtzuhFyFA88_"
-  [vsr_trlrs3vox2_base]="1shcWXUK2iauRhW9NbwCc25FjU1CoMm8i"
-  [vsr_trlrs3_base]="12PNM5szUsk_CuaV1yB9dL_YWvSM1zvAd"
-)
+# (a case statement, not an associative array: macOS ships bash 3.2)
+drive_id() {
+  case "$1" in
+    vsr_trlrs2lrs3vox2avsp_base) echo "1r1kx7l9sWnDOCnaFHIGvOtzuhFyFA88_" ;;
+    vsr_trlrs3vox2_base)         echo "1shcWXUK2iauRhW9NbwCc25FjU1CoMm8i" ;;
+    vsr_trlrs3_base)             echo "12PNM5szUsk_CuaV1yB9dL_YWvSM1zvAd" ;;
+  esac
+}
 
 step() { printf '\n\033[1;36m==> %s\033[0m\n' "$*"; }
 
+step "Checking tools"
+for tool in git curl npm; do
+  command -v "$tool" >/dev/null || { echo "Missing '$tool'. Install it and run this again."; exit 1; }
+done
+PY="${PYTHON:-python3}"
+if ! "$PY" -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; then
+  echo "Python 3.10 or newer is needed (found: $("$PY" --version 2>&1 || echo none))."
+  echo "Install it from https://www.python.org/downloads/ and run this again,"
+  echo "or point to it, e.g.:  PYTHON=python3.12 ./scripts/setup.sh"
+  exit 1
+fi
+
 step "Python environment (.venv)"
-if [ ! -d .venv ]; then python3 -m venv .venv; fi
+if [ ! -d .venv ]; then "$PY" -m venv .venv; fi
 .venv/bin/pip install -q --upgrade pip
 .venv/bin/pip install -q -r requirements.txt
 
@@ -32,7 +47,7 @@ git -C third_party/auto_avsr checkout -q "$AVSR_COMMIT"
 step "Lip-reading model weights ($MODEL_NAME)"
 mkdir -p models
 if [ ! -f "models/$MODEL_NAME.pth" ]; then
-  id="${DRIVE_IDS[$MODEL_NAME]:-}"
+  id="$(drive_id "$MODEL_NAME")"
   if [ -z "$id" ]; then echo "Unknown LIPREAD_MODEL=$MODEL_NAME"; exit 1; fi
   .venv/bin/gdown -q "$id" -O "models/$MODEL_NAME.pth" || {
     echo "Download failed. Get $MODEL_NAME.pth manually from"
@@ -56,4 +71,4 @@ if [ ! -f web/vendor/face_landmarker.task ]; then
     https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
 fi
 
-step "Done. Start the app with:  ./scripts/run.sh   then open http://localhost:8000"
+step "Done. Start the app:  ./scripts/run.sh  (this computer)  or  ./scripts/run.sh --lan  (phones on your Wi-Fi)"
