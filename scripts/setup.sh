@@ -53,17 +53,30 @@ fi
 git -C third_party/auto_avsr fetch -q origin "$AVSR_COMMIT" 2>/dev/null || true
 git -C third_party/auto_avsr checkout -q "$AVSR_COMMIT"
 
-step "Lip-reading model weights ($MODEL_NAME)"
+step "Lip-reading model weights ($MODEL_NAME, about 1 GB)"
 mkdir -p models
-if [ ! -f "models/$MODEL_NAME.pth" ]; then
+WEIGHTS="models/$MODEL_NAME.pth"
+big_enough() { [ -f "$1" ] && [ "$(wc -c < "$1")" -gt 500000000 ]; }
+if ! big_enough "$WEIGHTS"; then
+  rm -f "$WEIGHTS" "$WEIGHTS.part"
   id="$(drive_id "$MODEL_NAME")"
   if [ -z "$id" ]; then echo "Unknown LIPREAD_MODEL=$MODEL_NAME"; exit 1; fi
-  .venv/bin/gdown -q "$id" -O "models/$MODEL_NAME.pth" || {
-    echo "Download failed. Get $MODEL_NAME.pth manually from"
-    echo "  https://github.com/mpc001/auto_avsr#model-zoo"
-    echo "and save it as $ROOT/models/$MODEL_NAME.pth"
+  echo "Downloading from Google Drive (several minutes)..."
+  if ! { .venv/bin/gdown "$id" -O "$WEIGHTS.part" && big_enough "$WEIGHTS.part"; }; then
+    echo "Google Drive refused or failed; trying the authors' university server..."
+    rm -f "$WEIGHTS.part"
+    curl -fL --progress-bar -o "$WEIGHTS.part" "https://www.doc.ic.ac.uk/~pm4115/autoAVSR/$MODEL_NAME.pth" || true
+  fi
+  if ! big_enough "$WEIGHTS.part"; then
+    rm -f "$WEIGHTS.part"
+    echo
+    echo "Couldn't download the model. Google Drive often limits big downloads for a few hours:"
+    echo "try ./scripts/setup.sh again later, or download $MODEL_NAME.pth in a browser from"
+    echo "  https://drive.google.com/file/d/$id/view"
+    echo "and save it as $ROOT/$WEIGHTS"
     exit 1
-  }
+  fi
+  mv "$WEIGHTS.part" "$WEIGHTS"
 fi
 
 step "MediaPipe face tracking for the browser (web/vendor)"
@@ -78,6 +91,12 @@ fi
 if [ ! -f web/vendor/face_landmarker.task ]; then
   curl -fsSL -o web/vendor/face_landmarker.task \
     https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
+fi
+
+if command -v nvidia-smi >/dev/null 2>&1 && ! .venv/bin/python -c 'import torch,sys; sys.exit(not torch.cuda.is_available())' 2>/dev/null; then
+  step "Note: NVIDIA graphics card found but not usable"
+  echo "Lip reading will use the processor (a few seconds per sentence). For near-instant results,"
+  echo "update the NVIDIA driver in Windows from https://www.nvidia.com/Download/index.aspx"
 fi
 
 step "Done. Start the app:  ./scripts/run.sh  (this computer)  or  ./scripts/run.sh --lan  (phones on your Wi-Fi)"
