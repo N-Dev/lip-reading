@@ -20,6 +20,10 @@ mimetypes.add_type("application/manifest+json", ".webmanifest")
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 MAX_SECONDS = float(os.environ.get("LIPREAD_MAX_SECONDS", 30))
 MIN_FRAMES = 8
+# A public server gets requests from many people; beyond this many waiting
+# clips, answer "busy" instead of queueing forever.
+MAX_QUEUE = int(os.environ.get("LIPREAD_MAX_QUEUE", 8))
+_waiting = 0
 
 reader = LipReader()
 
@@ -51,8 +55,15 @@ async def transcribe(request: Request, frames: int = Query(..., ge=1)) -> dict:
         raise HTTPException(400, f"expected {frames * CROP * CROP} bytes, got {len(body)}")
     if frames < MIN_FRAMES:
         return {"text": "", "frames": frames, "seconds": 0.0}
+    global _waiting
+    if _waiting >= MAX_QUEUE:
+        raise HTTPException(429, "server busy, try again in a moment")
     clip = np.frombuffer(body, dtype=np.uint8).reshape(frames, CROP, CROP)
-    result = await run_in_threadpool(reader.transcribe, clip)
+    _waiting += 1
+    try:
+        result = await run_in_threadpool(reader.transcribe, clip)
+    finally:
+        _waiting -= 1
     return {"text": result.text, "frames": result.frames, "seconds": round(result.seconds, 3)}
 
 

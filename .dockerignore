@@ -1,0 +1,7 @@
+.venv
+.git
+models
+third_party
+certs
+web/vendor
+**/__pycache__
