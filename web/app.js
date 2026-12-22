@@ -16,6 +16,7 @@ const els = {
   sensitivity: $("sensitivity"), record: $("record"),
   transcript: $("transcript"), empty: $("empty"),
   copy: $("copy"), srt: $("srt"), clear: $("clear"),
+  cleanupToggle: $("cleanup-toggle"), cleanupSwitch: $("cleanup-switch"),
 };
 const overlayCtx = els.overlay.getContext("2d");
 // Phones/tablets: no Space key, so push-to-talk is a tap-to-start/tap-to-stop button.
@@ -38,6 +39,11 @@ async function checkServer() {
   try {
     const s = await (await fetch("/api/status")).json();
     serverOk = s.ready;
+    cleanupAvailable = !!s.cleanup?.available;
+    els.cleanupToggle.hidden = !cleanupAvailable;
+    els.cleanupToggle.title = cleanupAvailable
+      ? `Fix likely lip-reading mistakes with ${s.cleanup.model}. Transcript text (not video) is sent to Anthropic.`
+      : "";
     if (s.ready) {
       els.status.textContent = `Model ready · ${s.device.toUpperCase()}`;
       els.status.className = "pill ok";
@@ -78,11 +84,50 @@ function transcribe(segment) {
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.statusText);
       const out = await res.json();
       setLine(line, out.text ? "done" : "blank", out.text || "(nothing recognised)");
+      if (out.text && cleanupOn()) cleanUp(line);
     } catch (err) {
       setLine(line, "err", `Error: ${err.message}`);
     } finally {
       inFlight--;
       updateState();
+    }
+  });
+}
+
+// ------------------------------------------------------------ AI clean-up
+
+let cleanupAvailable = false;
+let cleanupQueue = Promise.resolve();
+const cleanupOn = () => cleanupAvailable && els.cleanupSwitch.checked;
+els.cleanupSwitch.checked = localStorage.getItem("lipread.cleanup") !== "0";
+els.cleanupSwitch.onchange = () => localStorage.setItem("lipread.cleanup", els.cleanupSwitch.checked ? "1" : "0");
+
+// Ask Claude for the most likely intended sentence. The raw text stays on
+// screen until the correction arrives; lines are corrected in order so each
+// one can use the corrected lines before it as context.
+function cleanUp(line) {
+  const raw = line.text;
+  line.el.classList.add("fixing");
+  cleanupQueue = cleanupQueue.then(async () => {
+    try {
+      const context = lines.slice(0, lines.indexOf(line)).filter((l) => l.text).slice(-5).map((l) => l.text);
+      const res = await fetch("/api/cleanup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: raw, context }),
+      });
+      if (!res.ok) return; // keep the raw text
+      const out = await res.json();
+      if (out.changed && line.text === raw && lines.includes(line)) {
+        line.text = out.text;
+        line.raw = raw;
+        line.el.querySelector(".txt").textContent = out.text;
+        line.el.querySelector(".heard").textContent = `lip reader saw: ${raw}`;
+        if (mode === "live") flashCaption(out.text);
+      }
+    } catch { /* network hiccup: keep the raw text */ }
+    finally {
+      line.el.classList.remove("fixing");
     }
   });
 }
@@ -100,7 +145,7 @@ function fmtTime(t, srt = false) {
 function addLine(start, end) {
   const line = { start, end, text: "", state: "pending" };
   const li = document.createElement("li");
-  li.innerHTML = `<span class="ts"></span><span class="pending">reading lips…</span>`;
+  li.innerHTML = `<span class="ts"></span><div class="body"><span class="txt pending">reading lips…</span><span class="heard"></span></div>`;
   li.querySelector(".ts").textContent = fmtTime(mode === "file" ? start : start - sessionStart);
   if (mode === "file") {
     li.classList.add("seekable");
@@ -117,8 +162,8 @@ function addLine(start, end) {
 function setLine(line, state, text) {
   line.state = state;
   line.text = state === "done" ? text : "";
-  const span = line.el.lastElementChild;
-  span.className = state === "done" ? "" : state;
+  const span = line.el.querySelector(".txt");
+  span.className = state === "done" ? "txt" : `txt ${state}`;
   span.textContent = text;
   if (mode === "live" && state === "done") flashCaption(text);
 }
@@ -436,6 +481,7 @@ async function runFile() {
   els.progressFill.style.width = finished ? "100%" : els.progressFill.style.width;
   els.progressText.textContent = finished ? "Tracking done — transcribing…" : "Stopped";
   await queue;
+  await cleanupQueue;
   els.progressText.textContent = finished ? `Done · ${plural(lines.filter((l) => l.text).length, "line")}` : "Stopped";
   els.filePlay.disabled = false;
   els.srt.hidden = !lines.some((l) => l.text);

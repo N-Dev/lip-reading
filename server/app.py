@@ -13,6 +13,9 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from pydantic import BaseModel, Field
+
+from .cleanup import Cleaner
 from .vsr import CROP, FPS, LipReader
 
 mimetypes.add_type("application/manifest+json", ".webmanifest")
@@ -26,12 +29,16 @@ MAX_QUEUE = int(os.environ.get("LIPREAD_MAX_QUEUE", 8))
 _waiting = 0
 
 reader = LipReader()
+cleaner: Cleaner | None = None
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    global cleaner
     await run_in_threadpool(reader.load)
     print(f"[lipread] {reader.status()}")
+    cleaner = await run_in_threadpool(Cleaner)
+    print(f"[lipread] AI clean-up: {cleaner.status()}")
     yield
 
 
@@ -40,7 +47,8 @@ app = FastAPI(title="Lip Reader", lifespan=lifespan)
 
 @app.get("/api/status")
 def status() -> dict:
-    return {**reader.status(), "fps": FPS, "crop": CROP, "max_seconds": MAX_SECONDS}
+    return {**reader.status(), "fps": FPS, "crop": CROP, "max_seconds": MAX_SECONDS,
+            "cleanup": cleaner.status() if cleaner else {"available": False, "error": "starting"}}
 
 
 @app.post("/api/transcribe")
@@ -65,6 +73,24 @@ async def transcribe(request: Request, frames: int = Query(..., ge=1)) -> dict:
     finally:
         _waiting -= 1
     return {"text": result.text, "frames": result.frames, "seconds": round(result.seconds, 3)}
+
+
+class CleanupRequest(BaseModel):
+    text: str = Field(max_length=1000)
+    context: list[str] = Field(default_factory=list, max_length=10)
+
+
+@app.post("/api/cleanup")
+async def cleanup(req: CleanupRequest) -> dict:
+    """Correct one transcript line with Claude (see server/cleanup.py)."""
+    if not cleaner or not cleaner.available:
+        raise HTTPException(503, (cleaner and cleaner.error) or "AI clean-up unavailable")
+    try:
+        text = await run_in_threadpool(cleaner.clean, req.text, [c[:1000] for c in req.context])
+    except Exception as err:
+        print(f"[lipread] clean-up failed: {err!r}")
+        raise HTTPException(502, "AI clean-up failed; showing the raw transcript")
+    return {"text": text, "changed": text != req.text.strip()}
 
 
 @app.get("/")

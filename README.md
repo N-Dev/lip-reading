@@ -86,7 +86,29 @@ and put it in `models/`.
 
 A GPU makes transcription close to instant. On a CPU, expect a few seconds per sentence.
 
-## Getting good results
+## AI clean-up (optional)
+
+Lip reading confuses sounds that look the same on the lips (p/b/m, f/v, t/d/n…), so raw
+transcripts often contain look-alike words ("Bimbo f2 now"). With AI clean-up on, each line is
+sent to Claude, which replaces the look-alike words with the sentence the speaker most likely
+said, using the previous lines as context. The raw line appears first. The corrected line replaces
+it a moment later, with what the lip reader originally saw shown underneath in grey.
+
+To turn it on, give the server Claude credentials, then restart it:
+
+```bash
+ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+```
+
+An **AI clean-up** switch then appears next to the transcript. Things to know:
+
+- Only the transcript text is sent to Anthropic, never video. The default model, Claude Opus 5.6,
+  requires 30-day data retention on your Claude account.
+- It's billed to your Claude account, roughly a cent per sentence (an estimate).
+- `LIPREAD_CLEANUP=0` turns it off. `LIPREAD_CLEANUP_MODEL` picks a different Claude model.
+  `LIPREAD_CLEANUP_EFFORT` (default `low`) sets how hard it thinks.
+
+
 
 Lip reading is much harder than speech recognition, even for people: many sounds look the same
 on the lips (/p/, /b/, /m/). Expect some errors and help the model by:

@@ -7,3 +7,4 @@ uvicorn[standard]>=0.29
 gdown>=5.1
 cryptography>=42
 segno>=1.6
+anthropic>=2.24
