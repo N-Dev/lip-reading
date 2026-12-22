@@ -45,6 +45,7 @@ export class Segmenter {
     this.hot = 0;                  // consecutive active frames
     this.lastActiveT = 0;
     this.lastFaceT = 0;
+    this.utterance = (this.utterance || 0) + 1;
   }
 
   // Sensitivity 0..1 -> motion threshold (higher sensitivity = lower threshold).
@@ -106,6 +107,13 @@ export class Segmenter {
     this.speaking = false;
   }
 
+  // The utterance so far (for live preview captions), or null when idle.
+  snapshot() {
+    if (!(this.speaking || this.recording) || !this.buffer.length) return null;
+    if (this.buffer[this.buffer.length - 1].t - this.buffer[0].t < MIN_LENGTH) return null;
+    return { ...resample(this.buffer), utterance: this.utterance };
+  }
+
   get state() {
     if (this.mode === "manual") return this.recording ? "recording" : "idle";
     return this.speaking ? "speaking" : "idle";
@@ -132,6 +140,7 @@ export class Segmenter {
   }
 
   _emit(frames) {
+    this.utterance++;              // stale previews of this utterance are dropped
     if (!frames.length) return;
     if (frames[frames.length - 1].t - frames[0].t < MIN_LENGTH) return;
     this.onSegment(resample(frames));

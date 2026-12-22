@@ -30,6 +30,11 @@ Auto-AVSR's own mouth-cropping preprocessing (`web/mouth.js`), so the model gets
 trained on. Only small grayscale mouth crops are sent to the server. Video and audio never leave
 the browser.
 
+In live mode, while you are still speaking, the browser sends the utterance so far about once a
+second and shows the result as a faded caption (*live preview*). The final line replaces it once
+you stop. A preview is skipped while the server is busy, so on a slow computer previews just come
+less often and never delay the final transcript.
+
 ## Setup
 
 You need Python 3.10+, Node/npm (used only to fetch the MediaPipe web bundle), git and curl.
@@ -64,6 +69,11 @@ On the phone:
 - The screen stays awake while the camera runs.
 - **Video file** lets you pick a clip from your camera roll or record a new one.
 - Use *Share → Add to Home Screen* (iPhone) or *Install app* (Android) to get an app icon.
+
+**Windows (WSL) shortcut:** run `./scripts/windows-shortcut.sh` once. It puts a **Lip Reader** icon
+on your Windows desktop that starts the server with `--lan`; close its window to stop. If you use an
+API key for the AI clean-up, put `export ANTHROPIC_API_KEY=...` in `~/.lipreader-env`, and the
+shortcut will load it.
 
 If the phone can't connect, check that both devices are on the same network and that your computer's
 firewall allows incoming connections on port 8000.
@@ -121,13 +131,16 @@ on the lips (/p/, /b/, /m/). Expect some errors and help the model by:
 ## Project layout
 
 ```
-server/app.py        FastAPI: /api/status, /api/transcribe, serves web/
+server/app.py        FastAPI: /api/status, /api/transcribe, /api/cleanup, serves web/
 server/vsr.py        Model loading, preprocessing, beam-search decoding
 server/lan.py        --lan mode: self-signed HTTPS certificate, URL + QR code
+server/cleanup.py    Optional AI clean-up of transcript lines with Claude
 web/mouth.js         Face tracking + Auto-AVSR-compatible mouth crop
 web/segmenter.js     Lip-motion speech detection, 25 fps resampling
 web/app.js           UI: live camera, video files, transcript, captions, .srt
 scripts/setup.sh     Fetches deps, model code (pinned commit), weights, MediaPipe
+scripts/run.sh       Starts the server (--lan for phones on your Wi-Fi)
+scripts/windows-shortcut.sh  WSL: desktop icon that runs run.sh --lan
 ```
 
 ## API

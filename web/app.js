@@ -176,8 +176,9 @@ function clearTranscript() {
 }
 
 let captionTimer = 0;
-function flashCaption(text) {
+function flashCaption(text, preview = false) {
   els.caption.textContent = text;
+  els.caption.classList.toggle("preview", preview);
   els.caption.hidden = false;
   clearTimeout(captionTimer);
   captionTimer = setTimeout(() => (els.caption.hidden = true), 4000);
@@ -187,6 +188,7 @@ function showCaptionAt(t) {
   const line = lines.find((l) => l.text && t >= l.start && t <= l.end + 0.6);
   for (const l of lines) l.el.classList.toggle("active", l === line);
   els.caption.hidden = !line;
+  els.caption.classList.remove("preview");
   if (line) els.caption.textContent = line.text;
 }
 
@@ -207,6 +209,36 @@ els.srt.onclick = () => {
 const segmenter = new Segmenter({ onSegment: transcribe });
 segmenter.setSensitivity(+els.sensitivity.value);
 
+// ------------------------------------------------------- live preview
+
+// While someone is speaking, read the utterance so far about once a second
+// and show it as a faded caption; the final line replaces it. Previews never
+// queue behind each other or behind finished lines, so on a slow computer
+// they simply happen less often.
+const PREVIEW_EVERY = 1.0; // s of new speech between previews
+let previewBusy = false, previewFrames = 0, previewUtterance = -1;
+async function maybePreview() {
+  if (mode !== "live" || !serverOk || previewBusy || inFlight > 0) return;
+  const snap = segmenter.snapshot();
+  if (!snap) return;
+  if (snap.utterance !== previewUtterance) { previewUtterance = snap.utterance; previewFrames = 0; }
+  if (snap.count - previewFrames < PREVIEW_EVERY * FPS) return;
+  previewBusy = true;
+  previewFrames = snap.count;
+  try {
+    const res = await fetch(`/api/transcribe?frames=${snap.count}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: snap.data,
+    });
+    if (!res.ok) return;
+    const out = await res.json();
+    // Show it only if the same utterance is still going and no final line has started.
+    if (out.text && segmenter.utterance === snap.utterance && inFlight === 0) flashCaption(`${out.text} …`, true);
+  } catch { /* previews are best-effort */ }
+  finally { previewBusy = false; }
+}
+
 function sizeOverlay(w, h) {
   if (els.overlay.width !== w || els.overlay.height !== h) {
     els.overlay.width = w;
@@ -225,6 +257,7 @@ function handleFrame(t, timestampMs) {
     paintCrop(els.crop, sample.crop);
   }
   segmenter.push(t, sample);
+  maybePreview();
   updateMeter(sample);
   updateState(sample);
 }
