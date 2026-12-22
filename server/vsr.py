@@ -177,13 +177,19 @@ class LipReader:
         practically the same accuracy (measured). Opt out: LIPREAD_INT8=0."""
         if os.environ.get("LIPREAD_INT8", "1") == "0":
             return
+        float_model = self.model
         try:
             import warnings
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore")
-                self.model = torch.ao.quantization.quantize_dynamic(self.model, {torch.nn.Linear}, dtype=torch.qint8)
-            self.int8 = True
-        except Exception as err:  # unsupported on this build/CPU: keep float weights
+                quantized = torch.ao.quantization.quantize_dynamic(float_model, {torch.nn.Linear}, dtype=torch.qint8)
+                # Some CPUs/builds (e.g. some ARM Macs) quantize fine but fail when run: test it.
+                with torch.inference_mode():
+                    x = torch.zeros(1, 8, 1, MODEL_INPUT, MODEL_INPUT)
+                    quantized.encoder(quantized.proj_encoder(quantized.frontend(x)), None)
+            self.model, self.int8 = quantized, True
+        except Exception as err:  # unsupported here: keep float weights
+            self.model, self.int8 = float_model, False
             print(f"[lipread] int8 speed-up unavailable ({err}); using float weights")
 
     def _fall_back(self, err: Exception) -> bool:
