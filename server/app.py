@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import mimetypes
 import os
 from contextlib import asynccontextmanager
@@ -51,22 +52,52 @@ def status() -> dict:
             "cleanup": cleaner.status() if cleaner else {"available": False, "error": "starting"}}
 
 
+GRID_COLS = 16  # frames per row when a clip is sent as one JPEG
+
+
+def _decode_jpeg_grid(body: bytes, frames: int) -> np.ndarray:
+    """A clip sent as one JPEG: frames in reading order, GRID_COLS per row.
+    About 4x smaller than raw bytes, which matters on phone uploads; on our
+    test clips quality 95 gave the same word error rate as raw."""
+    from PIL import Image
+
+    rows = -(-frames // GRID_COLS)
+    cols = min(frames, GRID_COLS)
+    try:
+        img = Image.open(io.BytesIO(body))
+        if img.format != "JPEG" or img.size != (cols * CROP, rows * CROP):
+            raise ValueError(f"expected a {cols * CROP}x{rows * CROP} JPEG")
+        grid = np.asarray(img.convert("L"))
+    except Exception as err:
+        raise HTTPException(400, f"bad JPEG clip: {err}")
+    tiles = grid.reshape(rows, CROP, cols, CROP).swapaxes(1, 2).reshape(rows * cols, CROP, CROP)
+    return np.ascontiguousarray(tiles[:frames])
+
+
 @app.post("/api/transcribe")
 async def transcribe(request: Request, frames: int = Query(..., ge=1)) -> dict:
-    """Body: raw uint8 grayscale mouth crops, `frames` x 96 x 96, at 25 fps."""
+    """Body: grayscale mouth crops at 25 fps, `frames` x 96 x 96, either raw
+    uint8 bytes or (Content-Type image/jpeg) one JPEG with GRID_COLS frames
+    per row."""
     if not reader.ready:
         raise HTTPException(503, reader.error or "model not loaded")
     if frames > MAX_SECONDS * FPS:
         raise HTTPException(413, f"clip longer than {MAX_SECONDS:.0f}s; split it first")
     body = await request.body()
-    if len(body) != frames * CROP * CROP:
+    jpeg = request.headers.get("content-type", "").startswith("image/jpeg")
+    if jpeg and len(body) > frames * CROP * CROP:
+        raise HTTPException(400, "JPEG larger than the raw clip")
+    if not jpeg and len(body) != frames * CROP * CROP:
         raise HTTPException(400, f"expected {frames * CROP * CROP} bytes, got {len(body)}")
     if frames < MIN_FRAMES:
         return {"text": "", "frames": frames, "seconds": 0.0}
     global _waiting
     if _waiting >= MAX_QUEUE:
         raise HTTPException(429, "server busy, try again in a moment")
-    clip = np.frombuffer(body, dtype=np.uint8).reshape(frames, CROP, CROP)
+    if jpeg:
+        clip = await run_in_threadpool(_decode_jpeg_grid, body, frames)
+    else:
+        clip = np.frombuffer(body, dtype=np.uint8).reshape(frames, CROP, CROP)
     _waiting += 1
     try:
         result = await run_in_threadpool(reader.transcribe, clip)

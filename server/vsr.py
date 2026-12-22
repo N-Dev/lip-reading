@@ -28,6 +28,26 @@ MEAN, STD = 0.421, 0.165
 FPS = 25
 
 
+def usable_cpus() -> int:
+    """CPUs this process may really use. Containers (Hugging Face Spaces,
+    Docker with --cpus) often see the host's CPU count but get a quota of a
+    few cores; PyTorch then starts far too many threads that fight over them."""
+    n = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else (os.cpu_count() or 1)
+    try:  # cgroup v2, e.g. "200000 100000" = 2 CPUs
+        quota, period = Path("/sys/fs/cgroup/cpu.max").read_text().split()
+        if quota != "max":
+            n = min(n, max(1, round(int(quota) / int(period))))
+    except (OSError, ValueError):
+        try:  # cgroup v1
+            quota = int(Path("/sys/fs/cgroup/cpu/cpu.cfs_quota_us").read_text())
+            period = int(Path("/sys/fs/cgroup/cpu/cpu.cfs_period_us").read_text())
+            if quota > 0:
+                n = min(n, max(1, round(quota / period)))
+        except (OSError, ValueError):
+            pass
+    return n
+
+
 def _find_weights() -> Path | None:
     explicit = os.environ.get("LIPREAD_WEIGHTS")
     if explicit:
@@ -98,6 +118,10 @@ class LipReader:
 
         if str(AVSR_DIR) not in sys.path:
             sys.path.insert(0, str(AVSR_DIR))
+        threads = int(os.environ.get("LIPREAD_THREADS", 0)) or usable_cpus()
+        if threads != torch.get_num_threads():
+            print(f"[lipread] using {threads} CPU threads (PyTorch default was {torch.get_num_threads()})")
+            torch.set_num_threads(threads)
         from espnet.nets.pytorch_backend.e2e_asr_conformer import E2E  # noqa: E402
 
         self.tokenizer = Tokenizer(AVSR_DIR / "spm" / "unigram")
@@ -128,6 +152,7 @@ class LipReader:
             "device": str(self.device) + ("" if self.device.type != "cuda" or torch.backends.cudnn.enabled else " (no cuDNN)"),
             "beam_size": self.beam_size,
             "int8": self.int8,
+            "threads": torch.get_num_threads(),
             "weights": Path(self.weights).name if self.weights else None,
         }
 

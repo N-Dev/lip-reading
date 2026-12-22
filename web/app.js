@@ -1,4 +1,4 @@
-import { MouthTracker, drawLips, paintCrop } from "./mouth.js";
+import { MouthTracker, drawLips, paintCrop, CROP } from "./mouth.js";
 import { Segmenter, FPS } from "./segmenter.js";
 
 const $ = (id) => document.getElementById(id);
@@ -69,6 +69,45 @@ function showBanner(html) {
 
 // Requests run one at a time, in order, so lines fill in sequence.
 let queue = Promise.resolve();
+// Send a clip as one JPEG (16 frames per row, quality 0.95): about 4x
+// smaller than raw bytes, with the same accuracy on our tests. That matters
+// on phone uploads to the cloud. Falls back to raw bytes if encoding fails.
+const GRID_COLS = 16;
+let gridCanvas = null;
+const uploads = []; // sizes of recent uploads, for tests and debugging
+async function encodeClip(seg) {
+  try {
+    const cols = Math.min(seg.count, GRID_COLS), rows = Math.ceil(seg.count / GRID_COLS);
+    gridCanvas ??= document.createElement("canvas");
+    gridCanvas.width = cols * CROP;
+    gridCanvas.height = rows * CROP;
+    const ctx = gridCanvas.getContext("2d");
+    const img = ctx.createImageData(CROP, CROP);
+    const px = img.data;
+    for (let i = 0; i < seg.count; i++) {
+      const src = seg.data.subarray(i * CROP * CROP, (i + 1) * CROP * CROP);
+      for (let j = 0, k = 0; j < src.length; j++, k += 4) {
+        px[k] = px[k + 1] = px[k + 2] = src[j];
+        px[k + 3] = 255;
+      }
+      ctx.putImageData(img, (i % GRID_COLS) * CROP, Math.floor(i / GRID_COLS) * CROP);
+    }
+    const blob = await new Promise((ok) => gridCanvas.toBlob(ok, "image/jpeg", 0.95));
+    if (blob && blob.type === "image/jpeg" && blob.size < seg.data.length) return blob;
+  } catch { /* fall through to raw */ }
+  return null;
+}
+
+async function postClip(seg) {
+  const jpeg = await encodeClip(seg);
+  uploads.push({ frames: seg.count, raw: seg.data.length, sent: jpeg ? jpeg.size : seg.data.length });
+  return fetch(`/api/transcribe?frames=${seg.count}`, {
+    method: "POST",
+    headers: { "Content-Type": jpeg ? "image/jpeg" : "application/octet-stream" },
+    body: jpeg || seg.data,
+  });
+}
+
 function transcribe(segment) {
   const line = addLine(segment.start, segment.end);
   inFlight++;
@@ -76,11 +115,7 @@ function transcribe(segment) {
   queue = queue.then(async () => {
     try {
       if (!serverOk) throw new Error("model not loaded");
-      const res = await fetch(`/api/transcribe?frames=${segment.count}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/octet-stream" },
-        body: segment.data,
-      });
+      const res = await postClip(segment);
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.statusText);
       const out = await res.json();
       setLine(line, out.text ? "done" : "blank", out.text || "(nothing recognised)");
@@ -226,11 +261,7 @@ async function maybePreview() {
   previewBusy = true;
   previewFrames = snap.count;
   try {
-    const res = await fetch(`/api/transcribe?frames=${snap.count}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/octet-stream" },
-      body: snap.data,
-    });
+    const res = await postClip(snap);
     if (!res.ok) return;
     const out = await res.json();
     // Show it only if the same utterance is still going and no final line has started.
@@ -590,4 +621,4 @@ trackerReady = tracker.init().catch((err) => {
 updateState();
 
 // Exposed for automated tests.
-window.__lipreader = { tracker, segmenter, loadFile, runFile, get lines() { return lines; } };
+window.__lipreader = { uploads, tracker, segmenter, loadFile, runFile, get lines() { return lines; } };
